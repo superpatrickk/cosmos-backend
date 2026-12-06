@@ -14,6 +14,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
@@ -28,10 +29,12 @@ import org.springframework.transaction.annotation.Transactional;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 
 @Service
 @RequiredArgsConstructor
@@ -162,6 +165,8 @@ public class EmailService {
 
     private String buildScheduleEmailBody(FacultyMember faculty, List<ScheduleEntry> schedules) {
         StringBuilder html = new StringBuilder();
+        String headerCellStyle = "padding: 9px; border: 1px solid #ddd; text-align: left; overflow-wrap: anywhere; word-break: break-word;";
+        String cellStyle = "padding: 9px; border: 1px solid #ddd; vertical-align: top; overflow-wrap: anywhere; word-break: break-word;";
         html.append("<html><body style=\"font-family: Arial, sans-serif; color: #222; line-height: 1.6;\">")
                 .append("<div style=\"max-width: 720px; margin: 0 auto; padding: 24px; border: 1px solid #eee; border-radius: 12px;\">")
                 .append("<h2 style=\"margin-bottom: 12px; color: #7d1f1f;\">COSMOS Faculty Schedule</h2>")
@@ -169,37 +174,37 @@ public class EmailService {
                 .append(escapeHtml(faculty.getName()))
                 .append("</strong>,</p>")
                 .append("<p>Your assigned classes for the current semester are listed below.</p>")
-                .append("<table style=\"width: 100%; border-collapse: collapse; margin-top: 18px; font-size: 14px;\">")
+                .append("<table style=\"width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 18px; font-size: 13px;\">")
                 .append("<thead><tr style=\"background: #f7f7f7; text-align: left;\">")
-                .append("<th style=\"padding: 10px; border: 1px solid #ddd;\">Day</th>")
-                .append("<th style=\"padding: 10px; border: 1px solid #ddd;\">Subject</th>")
-                .append("<th style=\"padding: 10px; border: 1px solid #ddd;\">Time</th>")
-                .append("<th style=\"padding: 10px; border: 1px solid #ddd;\">Room</th>")
-                .append("<th style=\"padding: 10px; border: 1px solid #ddd;\">Section</th>")
+                .append("<th style=\"").append(headerCellStyle).append(" width: 11%;\">Day</th>")
+                .append("<th style=\"").append(headerCellStyle).append(" width: 13%;\">Subject Code</th>")
+                .append("<th style=\"").append(headerCellStyle).append(" width: 24%;\">Subject Description</th>")
+                .append("<th style=\"").append(headerCellStyle).append(" width: 17%;\">Time</th>")
+                .append("<th style=\"").append(headerCellStyle).append(" width: 17%;\">Room</th>")
+                .append("<th style=\"").append(headerCellStyle).append(" width: 18%;\">Program / Year / Section</th>")
                 .append("</tr></thead><tbody>");
 
         for (ScheduleEntry schedule : schedules) {
             html.append("<tr>")
-                    .append("<td style=\"padding: 10px; border: 1px solid #ddd;\">")
+                    .append("<td style=\"").append(cellStyle).append("\">")
                     .append(escapeHtml(Objects.toString(schedule.getDay(), "-")))
                     .append("</td>")
-                    .append("<td style=\"padding: 10px; border: 1px solid #ddd;\"><strong>")
+                    .append("<td style=\"").append(cellStyle).append("\"><strong>")
                     .append(escapeHtml(Objects.toString(schedule.getSubjectCode(), "-")))
-                    .append("</strong><br>")
+                    .append("</strong></td>")
+                    .append("<td style=\"").append(cellStyle).append("\">")
                     .append(escapeHtml(Objects.toString(schedule.getSubjectName(), "-")))
                     .append("</td>")
-                    .append("<td style=\"padding: 10px; border: 1px solid #ddd;\">")
+                    .append("<td style=\"").append(cellStyle).append("\">")
                     .append(escapeHtml(Objects.toString(schedule.getStartTime(), "-")))
                     .append(" - ")
                     .append(escapeHtml(Objects.toString(schedule.getEndTime(), "-")))
                     .append("</td>")
-                    .append("<td style=\"padding: 10px; border: 1px solid #ddd;\">")
+                    .append("<td style=\"").append(cellStyle).append("\">")
                     .append(escapeHtml(Objects.toString(schedule.getRoomName(), "-")))
                     .append("</td>")
-                    .append("<td style=\"padding: 10px; border: 1px solid #ddd;\">")
-                    .append(escapeHtml(Objects.toString(schedule.getCourseCode(), "-")))
-                    .append(" / ")
-                    .append(escapeHtml(Objects.toString(schedule.getSection(), "-")))
+                    .append("<td style=\"").append(cellStyle).append("\">")
+                    .append(escapeHtml(formatProgramYearSection(schedule)))
                     .append("</td>")
                     .append("</tr>");
         }
@@ -260,182 +265,83 @@ public class EmailService {
 
     private byte[] buildSchedulePdfBytes(FacultyMember faculty, List<ScheduleEntry> schedules) throws IOException {
         try (PDDocument document = new PDDocument(); ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
-            PDPage page = new PDPage(PDRectangle.LETTER);
-            document.addPage(page);
+            PDRectangle pageSize = new PDRectangle(PDRectangle.LETTER.getHeight(), PDRectangle.LETTER.getWidth());
+            float margin = 36f;
+            float[] columnWidths = {58f, 80f, 176f, 98f, 135f, 173f};
+            float tableWidth = pageSize.getWidth() - margin * 2;
+            float lineHeight = 11.5f;
+            float pageBottomLimit = margin + 30f;
+            PDFont regularFont = new PDType1Font(FontName.HELVETICA);
+            PDFont boldFont = new PDType1Font(FontName.HELVETICA_BOLD);
 
+            PDPage page = new PDPage(pageSize);
+            document.addPage(page);
             PDPageContentStream content = new PDPageContentStream(document, page);
             try {
-                float margin = 50;
-                float pageWidth = page.getMediaBox().getWidth();
-                float pageHeight = page.getMediaBox().getHeight();
-                float y = pageHeight - margin;
-                float lineGap = 16;
-                float rowHeight = 18;
-
-                // Outer frame
-                content.setLineWidth(2f);
-                content.addRect(margin / 2f, margin / 2f, pageWidth - margin, pageHeight - margin);
-                content.stroke();
-
-                // Top logo area
-                float logoSize = 60;
-                float logoX = margin;
-                float logoY = y - logoSize;
-                PDImageXObject logoImage = PDImageXObject.createFromFile("src/main/resources/static/campus-logo.png", document);
-                content.drawImage(logoImage, logoX, logoY, logoSize, logoSize);
-
-                content.setFont(new PDType1Font(FontName.HELVETICA_BOLD), 18);
-                content.beginText();
-                content.newLineAtOffset(margin + logoSize + 15, y - 20);
-                content.showText("POLYTECHNIC UNIVERSITY OF THE PHILIPPINES");
-                content.endText();
-
-                content.setFont(new PDType1Font(FontName.HELVETICA), 10);
-                content.beginText();
-                content.newLineAtOffset(margin + logoSize + 15, y - 38);
-                content.showText("Bataan Campus");
-                content.endText();
-
-                y -= logoSize + lineGap;
-
-                content.setLineWidth(1f);
-                content.moveTo(margin, y);
-                content.lineTo(pageWidth - margin, y);
-                content.stroke();
-
-                y -= lineGap;
-                // Metadata row
-                content.setFont(new PDType1Font(FontName.HELVETICA_BOLD), 12);
-                content.beginText();
-                content.newLineAtOffset(margin, y);
-                content.showText("Faculty:");
-                content.endText();
-
-                content.setFont(new PDType1Font(FontName.HELVETICA), 12);
-                content.beginText();
-                content.newLineAtOffset(margin + 70, y);
-                content.showText(Objects.toString(faculty.getName(), "-"));
-                content.endText();
-
-                content.setFont(new PDType1Font(FontName.HELVETICA_BOLD), 12);
-                content.beginText();
-                content.newLineAtOffset(pageWidth / 2, y);
-                content.showText("Term:");
-                content.endText();
-
-                content.setFont(new PDType1Font(FontName.HELVETICA), 12);
-                content.beginText();
-                content.newLineAtOffset(pageWidth / 2 + 50, y);
-                content.showText("First Semester");
-                content.endText();
-
-                y -= lineGap;
-                content.setFont(new PDType1Font(FontName.HELVETICA_BOLD), 12);
-                content.beginText();
-                content.newLineAtOffset(margin, y);
-                content.showText("Department:");
-                content.endText();
-
-                content.setFont(new PDType1Font(FontName.HELVETICA), 12);
-                content.beginText();
-                content.newLineAtOffset(margin + 90, y);
-                content.showText(Objects.toString(faculty.getDepartment(), "Academic Affairs"));
-                content.endText();
-
-                content.setFont(new PDType1Font(FontName.HELVETICA_BOLD), 12);
-                content.beginText();
-                content.newLineAtOffset(pageWidth / 2, y);
-                content.showText("Academic Year:");
-                content.endText();
-
-                content.setFont(new PDType1Font(FontName.HELVETICA), 12);
-                content.beginText();
-                content.newLineAtOffset(pageWidth / 2 + 100, y);
-                content.showText("2025-2026");
-                content.endText();
-
-                y -= lineGap * 2;
-                content.moveTo(margin, y);
-                content.lineTo(pageWidth - margin, y);
-                content.stroke();
-
-                y -= lineGap;
-                // Table header
-                float colDay = margin;
-                float colSubject = margin + 80;
-                float colTime = margin + 290;
-                float colRoom = margin + 380;
-                float colSection = margin + 460;
-
-                content.setNonStrokingColor(240f / 255f, 240f / 255f, 240f / 255f);
-                content.addRect(margin, y - rowHeight + 4, pageWidth - margin * 2, rowHeight);
-                content.fill();
-                content.setNonStrokingColor(0f, 0f, 0f);
-
-                content.setFont(new PDType1Font(FontName.HELVETICA_BOLD), 11);
-                content.beginText();
-                content.newLineAtOffset(colDay, y);
-                content.showText("DAY");
-                content.endText();
-                content.beginText();
-                content.newLineAtOffset(colSubject, y);
-                content.showText("SUBJECT");
-                content.endText();
-                content.beginText();
-                content.newLineAtOffset(colTime, y);
-                content.showText("TIME");
-                content.endText();
-                content.beginText();
-                content.newLineAtOffset(colRoom, y);
-                content.showText("ROOM");
-                content.endText();
-                content.beginText();
-                content.newLineAtOffset(colSection, y);
-                content.showText("SECTION");
-                content.endText();
-
-                y -= rowHeight;
-                content.setFont(new PDType1Font(FontName.HELVETICA), 11);
-
+                float y = drawSchedulePdfPageHeader(
+                        document, page, content, faculty, schedules, margin, tableWidth, columnWidths,
+                        regularFont, boldFont
+                );
                 for (ScheduleEntry schedule : schedules) {
-                    if (y < margin + rowHeight * 3) {
-                        break;
+                    List<String> cellValues = List.of(
+                            Objects.toString(schedule.getDay(), "-"),
+                            Objects.toString(schedule.getSubjectCode(), "-"),
+                            Objects.toString(schedule.getSubjectName(), "-"),
+                            Objects.toString(schedule.getStartTime(), "-") + " - "
+                                    + Objects.toString(schedule.getEndTime(), "-"),
+                            Objects.toString(schedule.getRoomName(), "-"),
+                            formatProgramYearSection(schedule)
+                    );
+                    List<List<String>> wrappedCells = new ArrayList<>();
+                    int maxLines = 1;
+                    for (int i = 0; i < cellValues.size(); i++) {
+                        List<String> lines = wrapPdfText(
+                                regularFont, 9f, cellValues.get(i), columnWidths[i] - 10f
+                        );
+                        wrappedCells.add(lines);
+                        maxLines = Math.max(maxLines, lines.size());
                     }
-                    content.beginText();
-                    content.newLineAtOffset(colDay, y);
-                    content.showText(Objects.toString(schedule.getDay(), "-"));
-                    content.endText();
 
-                    content.beginText();
-                    content.newLineAtOffset(colSubject, y);
-                    content.showText(Objects.toString(schedule.getSubjectCode(), "-") + " " + Objects.toString(schedule.getSubjectName(), "-"));
-                    content.endText();
+                    float rowHeight = Math.max(26f, maxLines * lineHeight + 10f);
+                    if (y - rowHeight < pageBottomLimit) {
+                        drawSchedulePdfFooter(content, margin);
+                        content.close();
 
-                    content.beginText();
-                    content.newLineAtOffset(colTime, y);
-                    content.showText(Objects.toString(schedule.getStartTime(), "-") + " - " + Objects.toString(schedule.getEndTime(), "-"));
-                    content.endText();
+                        page = new PDPage(pageSize);
+                        document.addPage(page);
+                        content = new PDPageContentStream(document, page);
+                        y = drawSchedulePdfPageHeader(
+                                document, page, content, faculty, schedules, margin, tableWidth,
+                                columnWidths, regularFont, boldFont
+                        );
+                    }
 
-                    content.beginText();
-                    content.newLineAtOffset(colRoom, y);
-                    content.showText(Objects.toString(schedule.getRoomName(), "-"));
-                    content.endText();
+                    float rowBottom = y - rowHeight;
+                    content.setLineWidth(0.5f);
+                    content.setStrokingColor(190f / 255f, 190f / 255f, 190f / 255f);
+                    content.addRect(margin, rowBottom, tableWidth, rowHeight);
+                    content.stroke();
 
-                    content.beginText();
-                    content.newLineAtOffset(colSection, y);
-                    content.showText(Objects.toString(schedule.getCourseCode(), "-") + " " + Objects.toString(schedule.getSection(), "-"));
-                    content.endText();
+                    float columnX = margin;
+                    for (int i = 0; i < columnWidths.length - 1; i++) {
+                        columnX += columnWidths[i];
+                        content.moveTo(columnX, rowBottom);
+                        content.lineTo(columnX, y);
+                        content.stroke();
+                    }
 
-                    y -= rowHeight;
+                    columnX = margin;
+                    for (int i = 0; i < wrappedCells.size(); i++) {
+                        drawWrappedPdfText(
+                                content, regularFont, 9f, wrappedCells.get(i), columnX + 5f,
+                                y - 12f, lineHeight
+                        );
+                        columnX += columnWidths[i];
+                    }
+                    y = rowBottom;
                 }
 
-                y -= lineGap * 1.5;
-                content.setFont(new PDType1Font(FontName.HELVETICA_OBLIQUE), 10);
-                content.beginText();
-                content.newLineAtOffset(margin, y);
-                content.showText("This document is generated by COSMOS. It contains only schedule-related details.");
-                content.endText();
-
+                drawSchedulePdfFooter(content, margin);
             } finally {
                 content.close();
             }
@@ -443,6 +349,212 @@ public class EmailService {
             document.save(outputStream);
             return outputStream.toByteArray();
         }
+    }
+
+    private float drawSchedulePdfPageHeader(
+            PDDocument document,
+            PDPage page,
+            PDPageContentStream content,
+            FacultyMember faculty,
+            List<ScheduleEntry> schedules,
+            float margin,
+            float tableWidth,
+            float[] columnWidths,
+            PDFont regularFont,
+            PDFont boldFont
+    ) throws IOException {
+        float pageWidth = page.getMediaBox().getWidth();
+        float pageHeight = page.getMediaBox().getHeight();
+        content.setLineWidth(1f);
+        content.addRect(margin / 2f, margin / 2f, pageWidth - margin, pageHeight - margin);
+        content.stroke();
+
+        float top = pageHeight - margin;
+        float logoSize = 48f;
+        PDImageXObject logoImage = PDImageXObject.createFromFile(
+                "src/main/resources/static/campus-logo.png", document
+        );
+        content.drawImage(logoImage, margin, top - logoSize, logoSize, logoSize);
+        drawPdfText(content, boldFont, 17f, margin + logoSize + 14f, top - 20f,
+                "POLYTECHNIC UNIVERSITY OF THE PHILIPPINES");
+        drawPdfText(content, regularFont, 10f, margin + logoSize + 14f, top - 37f, "Bataan Campus");
+
+        float y = top - logoSize - 14f;
+        String facultyLine = "Faculty: " + Objects.toString(faculty.getName(), "-")
+                + "    Term: " + summarizeScheduleValue(schedules, ScheduleEntry::getSemester, "Not specified");
+        y = drawWrappedPdfText(content, regularFont, 9.5f, facultyLine, margin, y, tableWidth, 12f) - 2f;
+
+        String departmentLine = "Department: " + Objects.toString(faculty.getDepartment(), "Academic Affairs")
+                + "    Academic Year: "
+                + summarizeScheduleValue(schedules, ScheduleEntry::getAcademicYear, "Not specified");
+        y = drawWrappedPdfText(content, regularFont, 9.5f, departmentLine, margin, y, tableWidth, 12f);
+
+        float dividerY = y - 3f;
+        content.moveTo(margin, dividerY);
+        content.lineTo(pageWidth - margin, dividerY);
+        content.stroke();
+
+        float headerTop = dividerY - 10f;
+        float headerHeight = 25f;
+        content.setNonStrokingColor(240f / 255f, 240f / 255f, 240f / 255f);
+        content.addRect(margin, headerTop - headerHeight, tableWidth, headerHeight);
+        content.fill();
+        content.setNonStrokingColor(0f, 0f, 0f);
+
+        String[] headers = {"DAY", "SUBJECT CODE", "SUBJECT DESCRIPTION", "TIME", "ROOM", "PROGRAM / YEAR / SECTION"};
+        float columnX = margin;
+        for (int i = 0; i < headers.length; i++) {
+            drawPdfText(content, boldFont, 8.5f, columnX + 5f, headerTop - 16f, headers[i]);
+            columnX += columnWidths[i];
+            if (i < headers.length - 1) {
+                content.moveTo(columnX, headerTop - headerHeight);
+                content.lineTo(columnX, headerTop);
+                content.stroke();
+            }
+        }
+        content.setLineWidth(0.5f);
+        content.addRect(margin, headerTop - headerHeight, tableWidth, headerHeight);
+        content.stroke();
+        return headerTop - headerHeight;
+    }
+
+    private void drawSchedulePdfFooter(PDPageContentStream content, float margin) throws IOException {
+        drawPdfText(content, new PDType1Font(FontName.HELVETICA_OBLIQUE), 8f, margin, margin + 9f,
+                "Generated by COSMOS. This document contains schedule-related details only.");
+    }
+
+    private String summarizeScheduleValue(
+            List<ScheduleEntry> schedules,
+            Function<ScheduleEntry, String> valueGetter,
+            String fallback
+    ) {
+        List<String> values = schedules.stream()
+                .map(valueGetter)
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(value -> !value.isEmpty())
+                .distinct()
+                .toList();
+        if (values.isEmpty()) {
+            return fallback;
+        }
+        return values.size() == 1 ? values.get(0) : "Multiple";
+    }
+
+    private String formatProgramYearSection(ScheduleEntry schedule) {
+        String program = Objects.toString(schedule.getCourseCode(), "").trim();
+        String year = Objects.toString(schedule.getYearLevel(), "").trim();
+        String section = Objects.toString(schedule.getSection(), "").trim();
+        String yearNumber = firstNumber(year);
+        String sectionNumber = firstNumber(section);
+
+        if (yearNumber != null) {
+            year = yearNumber;
+        } else {
+            year = year.replaceFirst("(?i)\\s*year$", "").trim();
+        }
+        if (sectionNumber != null) {
+            section = sectionNumber;
+        } else {
+            section = section.replaceFirst("(?i)^section\\s*", "").trim();
+        }
+
+        String levelAndSection;
+        if (!year.isEmpty() && !section.isEmpty()) {
+            levelAndSection = year + "-" + section;
+        } else {
+            levelAndSection = year.isEmpty() ? section : year;
+        }
+        if (program.isEmpty()) {
+            return levelAndSection.isEmpty() ? "-" : levelAndSection;
+        }
+        return levelAndSection.isEmpty() ? program : program + " " + levelAndSection;
+    }
+
+    private String firstNumber(String value) {
+        String digits = value.replaceAll("\\D", "");
+        return digits.isEmpty() ? null : digits;
+    }
+
+    private List<String> wrapPdfText(PDFont font, float fontSize, String text, float maxWidth) throws IOException {
+        String value = text == null || text.isBlank() ? "-" : text.trim();
+        List<String> lines = new ArrayList<>();
+        StringBuilder line = new StringBuilder();
+
+        for (String word : value.split("\\s+")) {
+            String candidate = line.isEmpty() ? word : line + " " + word;
+            if (font.getStringWidth(candidate) * fontSize / 1000f <= maxWidth) {
+                line.setLength(0);
+                line.append(candidate);
+                continue;
+            }
+            if (!line.isEmpty()) {
+                lines.add(line.toString());
+                line.setLength(0);
+            }
+            if (font.getStringWidth(word) * fontSize / 1000f <= maxWidth) {
+                line.append(word);
+                continue;
+            }
+            for (char character : word.toCharArray()) {
+                if (!line.isEmpty()
+                        && font.getStringWidth(line.toString() + character) * fontSize / 1000f > maxWidth) {
+                    lines.add(line.toString());
+                    line.setLength(0);
+                }
+                line.append(character);
+            }
+        }
+
+        if (!line.isEmpty()) {
+            lines.add(line.toString());
+        }
+        return lines.isEmpty() ? List.of("-") : lines;
+    }
+
+    private float drawWrappedPdfText(
+            PDPageContentStream content,
+            PDFont font,
+            float fontSize,
+            String text,
+            float x,
+            float y,
+            float maxWidth,
+            float lineHeight
+    ) throws IOException {
+        List<String> lines = wrapPdfText(font, fontSize, text, maxWidth);
+        drawWrappedPdfText(content, font, fontSize, lines, x, y, lineHeight);
+        return y - lines.size() * lineHeight;
+    }
+
+    private void drawWrappedPdfText(
+            PDPageContentStream content,
+            PDFont font,
+            float fontSize,
+            List<String> lines,
+            float x,
+            float y,
+            float lineHeight
+    ) throws IOException {
+        for (String line : lines) {
+            drawPdfText(content, font, fontSize, x, y, line);
+            y -= lineHeight;
+        }
+    }
+
+    private void drawPdfText(
+            PDPageContentStream content,
+            PDFont font,
+            float fontSize,
+            float x,
+            float y,
+            String text
+    ) throws IOException {
+        content.setFont(font, fontSize);
+        content.beginText();
+        content.newLineAtOffset(x, y);
+        content.showText(text);
+        content.endText();
     }
 
     private String sanitizeForFilename(String input) {

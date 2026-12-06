@@ -86,9 +86,6 @@ public class ScheduleService {
                 && request.getDay2() != null
                 && request.getStartTime2() != null
                 && request.getEndTime2() != null) {
-            if (sameDay(request.getDay(), request.getDay2())) {
-                throw new IllegalArgumentException("Second day must be different from the first day.");
-            }
             ScheduleEntry secondMeeting = ScheduleEntry.builder()
                     .subjectCode(request.getSubjectCode())
                     .subjectName(request.getSubjectName())
