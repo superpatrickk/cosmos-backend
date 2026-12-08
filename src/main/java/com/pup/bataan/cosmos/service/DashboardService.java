@@ -2,6 +2,7 @@ package com.pup.bataan.cosmos.service;
 
 import com.pup.bataan.cosmos.dto.response.DashboardScheduleItemResponse;
 import com.pup.bataan.cosmos.dto.response.DashboardStatsResponse;
+import com.pup.bataan.cosmos.entity.Room;
 import com.pup.bataan.cosmos.entity.RoomStatus;
 import com.pup.bataan.cosmos.entity.ScheduleEntry;
 import com.pup.bataan.cosmos.repository.RoomRepository;
@@ -12,8 +13,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.format.TextStyle;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -39,9 +42,11 @@ public class DashboardService {
 
     public List<DashboardScheduleItemResponse> getScheduleByDay(String day) {
         String normalizedDay = normalizeDay(day);
+        Map<Long, String> roomCodes = roomRepository.findAll().stream()
+                .collect(Collectors.toMap(Room::getId, Room::getCode));
         return scheduleRepository.findByDayIgnoreCaseAndStatusIgnoreCaseOrderByStartTimeAsc(normalizedDay, "Active")
                 .stream()
-                .map(this::toScheduleItem)
+                .map(schedule -> toScheduleItem(schedule, roomCodes))
                 .toList();
     }
 
@@ -56,17 +61,18 @@ public class DashboardService {
         return LocalDate.now().getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.ENGLISH);
     }
 
-    private DashboardScheduleItemResponse toScheduleItem(ScheduleEntry entry) {
+    private DashboardScheduleItemResponse toScheduleItem(ScheduleEntry entry, Map<Long, String> roomCodes) {
         return DashboardScheduleItemResponse.builder()
                 .id(entry.getId())
                 .code(entry.getSubjectCode())
                 .subjectName(entry.getSubjectName())
                 .faculty(entry.getFacultyName())
                 .courseCode(entry.getCourseCode())
+                .yearLevel(entry.getYearLevel())
                 .section(entry.getSection())
                 .startTime(entry.getStartTime())
                 .endTime(entry.getEndTime())
-                .room(entry.getRoomName())
+                .room(roomCodes.getOrDefault(entry.getRoomId(), ""))
                 .build();
     }
 }

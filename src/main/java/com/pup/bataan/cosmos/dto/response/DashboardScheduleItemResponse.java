@@ -15,6 +15,7 @@ public class DashboardScheduleItemResponse {
     private String subjectName;
     private String faculty;
     private String courseCode;
+    private String yearLevel;
     private String section;
     private String startTime;
     private String endTime;
