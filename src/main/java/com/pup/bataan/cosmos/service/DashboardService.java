@@ -27,10 +27,10 @@ public class DashboardService {
     private final ScheduleRepository scheduleRepository;
 
     public DashboardStatsResponse getStats() {
-        int totalRooms = Math.toIntExact(roomRepository.count());
-        int availableRooms = Math.toIntExact(roomRepository.countByStatus(RoomStatus.AVAILABLE));
-        int occupiedRooms = Math.toIntExact(roomRepository.countByStatus(RoomStatus.OCCUPIED));
-        int underMaintenance = Math.toIntExact(roomRepository.countByStatus(RoomStatus.MAINTENANCE));
+        int totalRooms = Math.toIntExact(roomRepository.countByArchivedFalse());
+        int availableRooms = Math.toIntExact(roomRepository.countByStatusAndArchivedFalse(RoomStatus.AVAILABLE));
+        int occupiedRooms = Math.toIntExact(roomRepository.countByStatusAndArchivedFalse(RoomStatus.OCCUPIED));
+        int underMaintenance = Math.toIntExact(roomRepository.countByStatusAndArchivedFalse(RoomStatus.MAINTENANCE));
 
         return DashboardStatsResponse.builder()
                 .totalRooms(totalRooms)
@@ -44,7 +44,7 @@ public class DashboardService {
         String normalizedDay = normalizeDay(day);
         Map<Long, String> roomCodes = roomRepository.findAll().stream()
                 .collect(Collectors.toMap(Room::getId, Room::getCode));
-        return scheduleRepository.findByDayIgnoreCaseAndStatusIgnoreCaseOrderByStartTimeAsc(normalizedDay, "Active")
+        return scheduleRepository.findByDayIgnoreCaseAndStatusIgnoreCaseAndArchivedFalseOrderByStartTimeAsc(normalizedDay, "Active")
                 .stream()
                 .map(schedule -> toScheduleItem(schedule, roomCodes))
                 .toList();

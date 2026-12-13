@@ -30,6 +30,7 @@ public class RoomService {
             : roomRepository.findByNameContainingIgnoreCaseOrBuildingContainingIgnoreCaseOrCodeContainingIgnoreCase(search, search, search);
 
         return rooms.stream()
+                .filter(room -> !room.isArchived())
                 .filter(room -> matchesFilter(room, building, type, status))
                 .map(this::toResponse)
                 .toList();
@@ -51,7 +52,7 @@ public class RoomService {
                 .legacyName(request.getName().trim())
                 .code(code)
                 .legacyCode(code)
-                .building(request.getBuilding().trim())
+                .building("Main Building")
                 .floor(request.getFloor().trim())
                 .capacity(request.getCapacity())
                 .legacyType("Unspecified")
@@ -90,11 +91,6 @@ public class RoomService {
         return toResponse(roomRepository.save(room));
     }
 
-    @Transactional
-    public void delete(Long id) {
-        roomRepository.delete(findEntityById(id));
-    }
-
     private boolean matchesFilter(Room room, String building, String type, String status) {
         if (building != null && !building.isBlank() && !"All Buildings".equalsIgnoreCase(building) && !building.equalsIgnoreCase(room.getBuilding())) {
             return false;
@@ -108,6 +104,7 @@ public class RoomService {
 
     private Room findEntityById(Long id) {
         return roomRepository.findById(id)
+                .filter(room -> !room.isArchived())
                 .orElseThrow(() -> new ResourceNotFoundException("Room not found with id: " + id));
     }
 
@@ -129,22 +126,27 @@ public class RoomService {
             return RoomStatus.AVAILABLE;
         }
         return switch (status.trim().toLowerCase(Locale.ROOT)) {
+            case "inactive" -> RoomStatus.INACTIVE;
             case "occupied" -> RoomStatus.OCCUPIED;
             case "maintenance" -> RoomStatus.MAINTENANCE;
+            case "active", "available" -> RoomStatus.AVAILABLE;
             default -> RoomStatus.AVAILABLE;
         };
     }
 
     private String formatStatus(RoomStatus status) {
         return switch (status) {
-            case AVAILABLE -> "Available";
+            case AVAILABLE -> "Active";
+            case INACTIVE -> "Inactive";
             case OCCUPIED -> "Occupied";
             case MAINTENANCE -> "Maintenance";
         };
     }
 
         public com.pup.bataan.cosmos.dto.response.RoomMetadataResponse getMetadata() {
-        List<Room> rooms = roomRepository.findAllByOrderByNameAsc();
+        List<Room> rooms = roomRepository.findAllByOrderByNameAsc().stream()
+                .filter(room -> !room.isArchived())
+                .toList();
 
         List<String> buildings = rooms.stream()
             .map(Room::getBuilding)

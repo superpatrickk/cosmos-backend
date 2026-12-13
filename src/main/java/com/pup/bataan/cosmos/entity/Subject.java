@@ -68,6 +68,10 @@ public class Subject {
     @Builder.Default
     private String status = "Active";
 
+    @Column(nullable = false, columnDefinition = "BOOLEAN NOT NULL DEFAULT FALSE")
+    @Builder.Default
+    private boolean archived = false;
+
     @PrePersist
     @PreUpdate
     private void normalize() {

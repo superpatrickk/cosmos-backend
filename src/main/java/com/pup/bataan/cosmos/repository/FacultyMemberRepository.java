@@ -11,6 +11,7 @@ import java.util.Optional;
 public interface FacultyMemberRepository extends JpaRepository<FacultyMember, Long> {
 
     Optional<FacultyMember> findByEmail(String email);
+    Optional<FacultyMember> findByNameIgnoreCase(String name);
 
     List<FacultyMember> findAllByOrderByNameAsc();
 

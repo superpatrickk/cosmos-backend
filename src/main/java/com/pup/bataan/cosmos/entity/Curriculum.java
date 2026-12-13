@@ -23,7 +23,7 @@ public class Curriculum {
     @Column(nullable = false, length = 50)
     private String program;
 
-    @Column(nullable = false, length = 100)
+    @Column(nullable = false, columnDefinition = "TEXT")
     private String yearLevel;
 
     @Column(nullable = false, length = 30)
@@ -35,6 +35,10 @@ public class Curriculum {
     @Column(nullable = false, length = 20)
     @Builder.Default
     private String status = "Active";
+
+    @Column(nullable = false, columnDefinition = "BOOLEAN NOT NULL DEFAULT FALSE")
+    @Builder.Default
+    private boolean archived = false;
 
     @Column(length = 1000)
     private String description;

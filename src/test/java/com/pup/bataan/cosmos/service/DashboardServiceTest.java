@@ -44,7 +44,7 @@ class DashboardServiceTest {
                 .build();
 
         when(roomRepository.findAll()).thenReturn(List.of(room));
-        when(scheduleRepository.findByDayIgnoreCaseAndStatusIgnoreCaseOrderByStartTimeAsc("Tuesday", "Active"))
+        when(scheduleRepository.findByDayIgnoreCaseAndStatusIgnoreCaseAndArchivedFalseOrderByStartTimeAsc("Tuesday", "Active"))
                 .thenReturn(List.of(schedule));
 
         List<DashboardScheduleItemResponse> result = dashboardService.getScheduleByDay("Tuesday");

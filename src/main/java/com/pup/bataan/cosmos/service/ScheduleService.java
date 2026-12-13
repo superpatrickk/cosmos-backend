@@ -6,6 +6,7 @@ import com.pup.bataan.cosmos.dto.response.ScheduleConflictCheckResponse;
 import com.pup.bataan.cosmos.dto.response.ScheduleConflictResponse;
 import com.pup.bataan.cosmos.entity.ScheduleEntry;
 import com.pup.bataan.cosmos.repository.ScheduleRepository;
+import com.pup.bataan.cosmos.repository.RoomRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,17 +20,25 @@ import java.util.Locale;
 public class ScheduleService {
 
     private final ScheduleRepository scheduleRepository;
+    private final RoomRepository roomRepository;
 
     public List<ScheduleEntry> getAll(String search) {
         if (search == null || search.isBlank()) {
-            return scheduleRepository.findAllByOrderByDayAsc();
+            return scheduleRepository.findAllByOrderByDayAsc().stream()
+                    .filter(schedule -> !schedule.isArchived())
+                    .toList();
         }
         String q = search.trim();
-        return scheduleRepository.findByDayContainingIgnoreCaseOrSubjectNameContainingIgnoreCaseOrFacultyNameContainingIgnoreCase(q, q, q);
+        return scheduleRepository.findByDayContainingIgnoreCaseOrSubjectNameContainingIgnoreCaseOrFacultyNameContainingIgnoreCase(q, q, q)
+                .stream()
+                .filter(schedule -> !schedule.isArchived())
+                .toList();
     }
 
     public ScheduleEntry getById(Long id) {
-        return scheduleRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("Schedule not found"));
+        return scheduleRepository.findById(id)
+                .filter(schedule -> !schedule.isArchived())
+                .orElseThrow(() -> new IllegalArgumentException("Schedule not found"));
     }
 
     public ScheduleConflictCheckResponse checkConflicts(CreateScheduleRequest request) {
@@ -130,20 +139,22 @@ public class ScheduleService {
         return scheduleRepository.save(entry);
     }
 
-    @Transactional
-    public void delete(Long id) {
-        scheduleRepository.deleteById(id);
-    }
-
-    private boolean conflictsWith(ScheduleEntry schedule, CreateScheduleRequest request) {
-        return sameValue(schedule.getFacultyName(), request.getFacultyName())
-                || (request.getRoomId() != null && request.getRoomId().equals(schedule.getRoomId()))
-                || sameValue(schedule.getRoomName(), request.getRoomName())
-                || (sameValue(schedule.getCourseCode(), request.getCourseCode())
+    private List<String> conflictReasons(ScheduleEntry schedule, CreateScheduleRequest request) {
+        List<String> reasons = new java.util.ArrayList<>();
+        if (sameValue(schedule.getFacultyName(), request.getFacultyName())) {
+            reasons.add("Faculty");
+        }
+        if (request.getRoomId() != null && request.getRoomId().equals(schedule.getRoomId())) {
+            reasons.add("Room");
+        }
+        if (sameValue(schedule.getCourseCode(), request.getCourseCode())
                 && sameValue(schedule.getSection(), request.getSection())
                 && sameValue(schedule.getYearLevel(), request.getYearLevel())
                 && sameValue(schedule.getSemester(), request.getSemester())
-                && sameValue(schedule.getAcademicYear(), request.getAcademicYear()));
+                && sameValue(schedule.getAcademicYear(), request.getAcademicYear())) {
+            reasons.add("Section");
+        }
+        return reasons;
     }
 
     private boolean sameDay(String first, String second) {
@@ -169,6 +180,7 @@ public class ScheduleService {
         LocalTime requestedEnd = LocalTime.parse(endTime);
 
         return scheduleRepository.findAll().stream()
+                .filter(schedule -> !schedule.isArchived())
                 .filter(schedule -> "active".equalsIgnoreCase(schedule.getStatus()))
                 .filter(schedule -> sameDay(schedule.getDay(), day))
                 .filter(schedule -> overlaps(
@@ -177,16 +189,24 @@ public class ScheduleService {
                         LocalTime.parse(schedule.getStartTime()),
                         LocalTime.parse(schedule.getEndTime())
                 ))
-                .filter(schedule -> conflictsWith(schedule, request))
-                .map(schedule -> ScheduleConflictResponse.builder()
-                        .id(schedule.getId())
-                        .subjectCode(schedule.getSubjectCode())
-                        .faculty(schedule.getFacultyName())
-                        .room(schedule.getRoomName())
-                        .day(schedule.getDay())
-                        .startTime(schedule.getStartTime())
-                        .endTime(schedule.getEndTime())
-                        .build())
+                .map(schedule -> {
+                    List<String> reasons = conflictReasons(schedule, request);
+                    return reasons.isEmpty() ? null : ScheduleConflictResponse.builder()
+                            .id(schedule.getId())
+                            .subjectCode(schedule.getSubjectCode())
+                            .faculty(schedule.getFacultyName())
+                            .room(schedule.getRoomId() == null
+                                    ? "-"
+                                    : roomRepository.findById(schedule.getRoomId())
+                                            .map(room -> room.getCode())
+                                            .orElse("-"))
+                            .day(schedule.getDay())
+                            .startTime(schedule.getStartTime())
+                            .endTime(schedule.getEndTime())
+                            .conflictReasons(reasons)
+                            .build();
+                })
+                .filter(java.util.Objects::nonNull)
                 .toList();
     }
 

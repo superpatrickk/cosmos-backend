@@ -28,6 +28,7 @@ public class CurriculumService {
     public List<CurriculumResponse> getAll() {
         return curriculumRepository.findAllByOrderByProgramAscYearLevelAscSemesterAsc()
                 .stream()
+                .filter(curriculum -> !isArchived(curriculum))
                 .map(this::toResponse)
                 .toList();
     }
@@ -39,6 +40,7 @@ public class CurriculumService {
     public List<CurriculumResponse> getByProgram(String program) {
         return curriculumRepository.findByProgram(program)
                 .stream()
+                .filter(curriculum -> !isArchived(curriculum))
                 .map(this::toResponse)
                 .toList();
     }
@@ -46,12 +48,14 @@ public class CurriculumService {
     public List<CurriculumResponse> getByAcademicYear(String academicYear) {
         return curriculumRepository.findByAcademicYear(academicYear)
                 .stream()
+                .filter(curriculum -> !isArchived(curriculum))
                 .map(this::toResponse)
                 .toList();
     }
 
     @Transactional
     public CurriculumResponse create(CreateCurriculumRequest request) {
+        validateAcademicYear(request.getAcademicYear());
         Curriculum curriculum = Curriculum.builder()
                 .program(request.getProgram().trim())
                 .yearLevel(serializeYearLevels(request.getYearLevels(), request.getYearLevel()))
@@ -68,6 +72,9 @@ public class CurriculumService {
     @Transactional
     public CurriculumResponse update(Long id, UpdateCurriculumRequest request) {
         Curriculum curriculum = findEntityById(id);
+        if (request.getAcademicYear() != null && !request.getAcademicYear().isBlank()) {
+            validateAcademicYear(request.getAcademicYear());
+        }
 
         if (request.getProgram() != null && !request.getProgram().isBlank()) {
             curriculum.setProgram(request.getProgram().trim());
@@ -95,15 +102,27 @@ public class CurriculumService {
         return toResponse(curriculumRepository.save(curriculum));
     }
 
-    @Transactional
-    public void delete(Long id) {
-        Curriculum curriculum = findEntityById(id);
-        curriculumRepository.delete(curriculum);
+    private boolean isArchived(Curriculum curriculum) {
+        return curriculum.isArchived() || "Archived".equalsIgnoreCase(curriculum.getStatus());
     }
 
     private Curriculum findEntityById(Long id) {
         return curriculumRepository.findById(id)
+                .filter(curriculum -> !isArchived(curriculum))
                 .orElseThrow(() -> new ResourceNotFoundException("Curriculum not found with id: " + id));
+    }
+
+    private void validateAcademicYear(String academicYear) {
+        if (academicYear == null
+                || !academicYear.matches("\\d{4}-\\d{4}")) {
+            throw new IllegalArgumentException("Academic year must use the format YYYY-YYYY.");
+        }
+        String[] years = academicYear.trim().split("-");
+        int first = Integer.parseInt(years[0]);
+        int second = Integer.parseInt(years[1]);
+        if (second != first + 1) {
+            throw new IllegalArgumentException("Academic year must span exactly one consecutive year.");
+        }
     }
 
     private String serializeSubjects(List<Map<String, Object>> subjects) {

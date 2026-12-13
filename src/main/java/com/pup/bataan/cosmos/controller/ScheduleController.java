@@ -47,9 +47,4 @@ public class ScheduleController {
         return ResponseEntity.ok(scheduleService.update(id, request));
     }
 
-    @DeleteMapping("/{id}")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
-        scheduleService.delete(id);
-        return ResponseEntity.noContent().build();
-    }
 }

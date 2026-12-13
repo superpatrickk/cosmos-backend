@@ -1,9 +1,11 @@
 package com.pup.bataan.cosmos.service;
 
 import com.pup.bataan.cosmos.entity.FacultyMember;
+import com.pup.bataan.cosmos.entity.Room;
 import com.pup.bataan.cosmos.entity.ScheduleEntry;
 import com.pup.bataan.cosmos.exception.ApiExceptionHandler;
 import com.pup.bataan.cosmos.repository.FacultyMemberRepository;
+import com.pup.bataan.cosmos.repository.RoomRepository;
 import com.pup.bataan.cosmos.repository.ScheduleRepository;
 import jakarta.mail.Multipart;
 import jakarta.mail.Session;
@@ -43,6 +45,9 @@ class EmailServiceTest {
 
     @Mock
     private ScheduleRepository scheduleRepository;
+
+    @Mock
+    private RoomRepository roomRepository;
 
     @Mock
     private org.springframework.mail.javamail.JavaMailSender javaMailSender;
@@ -106,6 +111,7 @@ class EmailServiceTest {
                 .facultyName("Dr. Jane Doe")
                 .subjectCode("CS101")
                 .subjectName("Introduction to Programming")
+                .roomId(11L)
                 .roomName("Computer Laboratory Building Room 101")
                 .day("Monday")
                 .startTime("08:00")
@@ -137,6 +143,7 @@ class EmailServiceTest {
         }
         MimeMessage mimeMessage = new MimeMessage(Session.getInstance(new Properties()));
         when(facultyMemberRepository.findById(1L)).thenReturn(Optional.of(faculty));
+        when(roomRepository.findById(11L)).thenReturn(Optional.of(Room.builder().id(11L).code("BT-202").build()));
         when(scheduleRepository.findByFacultyNameContainingIgnoreCase("Dr. Jane Doe")).thenReturn(schedules);
         when(javaMailSender.createMimeMessage()).thenReturn(mimeMessage);
 
@@ -144,17 +151,30 @@ class EmailServiceTest {
 
         Multipart multipart = (Multipart) mimeMessage.getContent();
         String htmlBody = (String) multipart.getBodyPart(0).getContent();
-        assertTrue(htmlBody.contains("Subject Code"));
+        assertTrue(htmlBody.contains(">1</strong></td>"));
+        assertTrue(htmlBody.contains("Section Code"));
         assertTrue(htmlBody.contains("Subject Description"));
+        assertTrue(htmlBody.contains("M 08:00AM-10:00AM"));
         assertTrue(htmlBody.contains("CS101"));
+        assertTrue(htmlBody.contains("BT-202"));
+        assertTrue(!htmlBody.contains("Computer Laboratory Building Room 101"));
         assertTrue(htmlBody.contains("BSCS 2-2"));
+        assertTrue(htmlBody.indexOf(">Section</th>") < htmlBody.indexOf(">Section Code</th>"));
+        assertTrue(htmlBody.indexOf(">Section Code</th>") < htmlBody.indexOf(">Subject Description</th>"));
+        assertTrue(htmlBody.indexOf(">Subject Description</th>") < htmlBody.indexOf(">Schedule</th>"));
 
         byte[] pdfBytes = multipart.getBodyPart(1).getInputStream().readAllBytes();
         try (PDDocument pdf = Loader.loadPDF(pdfBytes)) {
             String pdfText = new PDFTextStripper().getText(pdf).replaceAll("\\s+", " ");
+            assertTrue(pdfText.contains("SECTION CODE"));
+            assertTrue(pdfText.contains("SUBJECT DESCRIPTION"));
+            assertTrue(pdfText.contains("SCHEDULE"));
+            assertTrue(pdfText.contains("ROOM"));
+            assertTrue(pdfText.contains("M 08:00AM-10:00AM"));
             assertTrue(pdfText.contains("CS101"));
             assertTrue(pdfText.contains("Introduction to Programming"));
-            assertTrue(pdfText.contains("Computer Laboratory Building Room 101"));
+            assertTrue(pdfText.contains("BT-202"));
+            assertTrue(!pdfText.contains("Computer Laboratory Building Room 101"));
             assertTrue(pdfText.contains("BSCS 2-2"));
             assertTrue(pdfText.contains("CS20"));
             assertTrue(pdf.getNumberOfPages() > 1);

@@ -41,6 +41,10 @@ public class Course {
     @Builder.Default
     private CourseStatus status = CourseStatus.ACTIVE;
 
+    @Column(nullable = false, columnDefinition = "BOOLEAN NOT NULL DEFAULT FALSE")
+    @Builder.Default
+    private boolean archived = false;
+
     @Column(nullable = false, length = 1000)
     private String description;
 

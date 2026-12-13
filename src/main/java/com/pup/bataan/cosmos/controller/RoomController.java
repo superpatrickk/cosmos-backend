@@ -48,9 +48,4 @@ public class RoomController {
         return ResponseEntity.ok(roomService.update(id, request));
     }
 
-    @DeleteMapping("/{id}")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
-        roomService.delete(id);
-        return ResponseEntity.noContent().build();
-    }
 }

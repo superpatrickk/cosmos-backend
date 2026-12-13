@@ -52,12 +52,6 @@ public class CurriculumController {
         return ResponseEntity.ok(curriculumService.update(id, request));
     }
 
-    @DeleteMapping("/{id}")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
-        curriculumService.delete(id);
-        return ResponseEntity.noContent().build();
-    }
-
     /**
      * Endpoint to fetch all available faculty members for curriculum assignment
      */

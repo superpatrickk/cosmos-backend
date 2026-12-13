@@ -49,6 +49,10 @@ public class Room {
     @Builder.Default
     private RoomStatus status = RoomStatus.AVAILABLE;
 
+    @Column(nullable = false, columnDefinition = "BOOLEAN NOT NULL DEFAULT FALSE")
+    @Builder.Default
+    private boolean archived = false;
+
     @PrePersist
     @PreUpdate
     private void normalize() {

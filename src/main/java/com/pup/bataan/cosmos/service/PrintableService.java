@@ -1,6 +1,7 @@
 package com.pup.bataan.cosmos.service;
 
 import com.pup.bataan.cosmos.entity.ScheduleEntry;
+import com.pup.bataan.cosmos.repository.RoomRepository;
 import com.pup.bataan.cosmos.repository.ScheduleRepository;
 import lombok.RequiredArgsConstructor;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -26,16 +27,25 @@ import java.util.stream.Collectors;
 public class PrintableService {
 
     private final ScheduleRepository scheduleRepository;
+    private final RoomRepository roomRepository;
 
     public List<ScheduleEntry> getPrintableSchedules(String semester, String academicYear, String course, String faculty, String room) {
         List<ScheduleEntry> all = scheduleRepository.findAll();
+        Map<Long, String> roomCodes = roomRepository.findAll().stream()
+                .collect(Collectors.toMap(
+                        roomEntity -> roomEntity.getId(),
+                        roomEntity -> roomEntity.getCode(),
+                        (first, second) -> first
+                ));
         return all.stream()
+                .filter(s -> !s.isArchived())
                 .filter(s -> semester == null || semester.isBlank() || semester.equals(s.getSemester()))
                 .filter(s -> academicYear == null || academicYear.isBlank() || academicYear.equals(s.getAcademicYear()))
                 .filter(s -> s.getStatus() == null || s.getStatus().isBlank() || "Active".equalsIgnoreCase(s.getStatus()))
                 .filter(s -> course == null || course.isBlank() || course.equals("All Programs") || course.equals("All Courses") || course.equals(s.getCourseCode()))
                 .filter(s -> faculty == null || faculty.isBlank() || faculty.equals("All Faculty") || faculty.equals(s.getFacultyName()))
-                .filter(s -> room == null || room.isBlank() || room.equals("All Rooms") || room.equals(s.getRoomName()))
+                .filter(s -> room == null || room.isBlank() || room.equals("All Rooms")
+                        || room.equals(roomCodes.get(s.getRoomId())))
                 .sorted(Comparator.comparing(ScheduleEntry::getFacultyName, Comparator.nullsLast(String::compareToIgnoreCase))
                         .thenComparing(ScheduleEntry::getDay, Comparator.nullsLast(String::compareToIgnoreCase))
                         .thenComparing(ScheduleEntry::getStartTime, Comparator.nullsLast(String::compareTo)))
@@ -59,12 +69,8 @@ public class PrintableService {
     }
 
     private void addFacultyPages(PDDocument document, String facultyName, List<ScheduleEntry> schedules, String semester, String academicYear) throws IOException {
-        // Layout constants
-        final float margin = 50f;
-        final float headerHeight = 100f;
-        final float footerHeight = 40f;
-
-        // Try to load an embedded TTF from resources for better typography; fall back to standard 14 fonts
+        final float margin = 36f;
+        final float footerHeight = 24f;
         PDFont headerFont;
         PDFont normalFont;
         PDFont smallFont;
@@ -86,113 +92,177 @@ public class PrintableService {
             smallFont = new PDType1Font(FontName.HELVETICA_OBLIQUE);
         }
 
-        PDRectangle media = PDRectangle.LETTER;
+        PDRectangle media = new PDRectangle(PDRectangle.LETTER.getHeight(), PDRectangle.LETTER.getWidth());
         float pageWidth = media.getWidth();
         float pageHeight = media.getHeight();
-
-        float tableTopY = pageHeight - margin - 60; // below header area
-
-        // Column layout
-        float colDay = margin;
-        float colTime = margin + 70;
-        float colSubject = margin + 140;
-        float colRoom = margin + 420;
-        float colSection = margin + 500;
         float tableWidth = pageWidth - margin * 2;
+        float[] columnWidths = {28f, 118f, 85f, 220f, 145f, 124f};
+        String[] headers = {"#", "SECTION", "SECTION CODE", "SUBJECT DESCRIPTION", "SCHEDULE", "ROOM"};
 
         int pageIndex = 0;
         PDPageContentStream content = null;
         try {
-            float y = tableTopY;
-            for (int i = 0; i < schedules.size(); i++) {
-                ScheduleEntry schedule = schedules.get(i);
+            float y = 0;
+            for (int index = 0; index < schedules.size(); index++) {
+                ScheduleEntry schedule = schedules.get(index);
+                List<String> values = List.of(
+                        Integer.toString(index + 1),
+                        ScheduleTableFormatter.formatProgramYearSection(schedule),
+                        Objects.toString(schedule.getSubjectCode(), "-"),
+                        Objects.toString(schedule.getSubjectName(), "-"),
+                        ScheduleTableFormatter.formatSchedule(schedule),
+                        roomCode(schedule.getRoomId())
+                );
+                List<List<String>> wrappedCells = new ArrayList<>();
+                int maxLines = 1;
+                for (int i = 0; i < values.size(); i++) {
+                    List<String> lines = wrapText(normalFont, 9f, values.get(i), columnWidths[i] - 10f);
+                    wrappedCells.add(lines);
+                    maxLines = Math.max(maxLines, lines.size());
+                }
+                float lineHeight = 11f;
+                float rowHeight = Math.max(26f, maxLines * lineHeight + 10f);
 
-                // Prepare subject lines wrapped to column width
-                String subjText = schedule.getSubjectCode() + " " + schedule.getSubjectName();
-                List<String> subjLines = wrapText(normalFont, 10, subjText, colRoom - colSubject - 8);
-                int lineCount = Math.max(1, subjLines.size());
-                float lineHeight = 12f;
-                float neededHeight = lineCount * lineHeight + 8f; // padding
-
-                // Start a new page if needed
-                if (content == null || y - neededHeight < margin + footerHeight) {
+                if (content == null || y - rowHeight < margin + footerHeight) {
                     if (content != null) {
-                        // add footer for previous page
-                        content.setFont(smallFont, 9);
-                        content.beginText(); content.newLineAtOffset(margin, margin - 10 + footerHeight / 2 - 6); content.showText("Generated by COSMOS"); content.endText();
-                        content.beginText(); content.newLineAtOffset(pageWidth - margin - 120, margin - 10 + footerHeight / 2 - 6); content.showText("Page " + pageIndex); content.endText();
+                        drawPrintableFooter(content, smallFont, margin, pageWidth, pageIndex);
                         content.close();
                     }
                     PDPage page = new PDPage(media);
                     document.addPage(page);
                     pageIndex++;
                     content = new PDPageContentStream(document, page, AppendMode.OVERWRITE, true);
-                    y = pageHeight - margin;
-
-                    // Draw header on new page
-                    content.setLineWidth(1f);
-                    content.addRect(margin / 2f, margin / 2f, pageWidth - margin, pageHeight - margin);
-                    content.stroke();
-                    try {
-                        PDImageXObject logoImage = PDImageXObject.createFromFile("src/main/resources/static/campus-logo.png", document);
-                        content.drawImage(logoImage, margin, y - 60, 60, 60);
-                    } catch (Exception ignored) {}
-
-                    // Title and faculty
-                    content.setFont(headerFont, 14);
-                    content.beginText(); content.newLineAtOffset(margin + 80, y - 10); content.showText("POLYTECHNIC UNIVERSITY OF THE PHILIPPINES — Faculty Schedule"); content.endText();
-                    content.setFont(headerFont, 12);
-                    content.beginText(); content.newLineAtOffset(margin, y - 36); content.showText("Faculty: " + Objects.toString(facultyName, "-")); content.endText();
-                    content.setFont(normalFont, 10);
-                    content.beginText(); content.newLineAtOffset(pageWidth - margin - 220, y - 36); content.showText((semester != null ? semester : "") + " • " + (academicYear != null ? academicYear : "")); content.endText();
-
-                    // Table header
-                    y -= headerHeight - 20;
-                    content.setNonStrokingColor(240f / 255f, 240f / 255f, 240f / 255f);
-                    content.addRect(margin, y - 14, tableWidth, 16);
-                    content.fill();
-                    content.setNonStrokingColor(0f, 0f, 0f);
-                    content.setFont(headerFont, 11);
-                    content.beginText(); content.newLineAtOffset(colDay + 2, y); content.showText("DAY"); content.endText();
-                    content.beginText(); content.newLineAtOffset(colTime + 2, y); content.showText("TIME"); content.endText();
-                    content.beginText(); content.newLineAtOffset(colSubject + 2, y); content.showText("SUBJECT"); content.endText();
-                    content.beginText(); content.newLineAtOffset(colRoom + 2, y); content.showText("ROOM"); content.endText();
-                    content.beginText(); content.newLineAtOffset(colSection + 2, y); content.showText("SECTION"); content.endText();
-                    y -= 18;
+                    drawPrintablePageHeader(
+                            document, content, headerFont, normalFont, facultyName, semester,
+                            academicYear, margin, pageWidth, pageHeight, tableWidth, columnWidths, headers
+                    );
+                    y = pageHeight - margin - 112f;
                 }
 
-                // Draw row border
-                content.addRect(margin, y - neededHeight + 4, tableWidth, neededHeight);
+                float rowBottom = y - rowHeight;
+                content.setLineWidth(0.5f);
+                content.setStrokingColor(190f / 255f, 190f / 255f, 190f / 255f);
+                content.addRect(margin, rowBottom, tableWidth, rowHeight);
                 content.stroke();
-
-                // DAY
-                content.setFont(normalFont, 10);
-                content.beginText(); content.newLineAtOffset(colDay + 2, y - 2); content.showText(Objects.toString(schedule.getDay(), "-")); content.endText();
-                // TIME
-                content.beginText(); content.newLineAtOffset(colTime + 2, y - 2); content.showText(schedule.getStartTime() + " - " + schedule.getEndTime()); content.endText();
-                // SUBJECT - multiple lines
-                float textY = y - 2;
-                for (String line : subjLines) {
-                    content.beginText(); content.newLineAtOffset(colSubject + 2, textY); content.showText(line); content.endText();
-                    textY -= 12f;
+                float columnX = margin;
+                for (int i = 0; i < wrappedCells.size(); i++) {
+                    drawWrappedText(content, normalFont, 9f, wrappedCells.get(i), columnX + 5f, y - 12f, lineHeight);
+                    columnX += columnWidths[i];
+                    if (i < wrappedCells.size() - 1) {
+                        content.moveTo(columnX, rowBottom);
+                        content.lineTo(columnX, y);
+                        content.stroke();
+                    }
                 }
-                // ROOM
-                content.beginText(); content.newLineAtOffset(colRoom + 2, y - 2); content.showText(Objects.toString(schedule.getRoomName(), "-")); content.endText();
-                // SECTION
-                content.beginText(); content.newLineAtOffset(colSection + 2, y - 2); content.showText(schedule.getCourseCode() + " " + schedule.getSection()); content.endText();
-
-                y -= neededHeight;
+                y = rowBottom;
             }
-            // close last open content if any
             if (content != null) {
-                content.setFont(smallFont, 9);
-                content.beginText(); content.newLineAtOffset(margin, margin - 10 + footerHeight / 2 - 6); content.showText("Generated by COSMOS"); content.endText();
-                content.beginText(); content.newLineAtOffset(pageWidth - margin - 120, margin - 10 + footerHeight / 2 - 6); content.showText("Page " + pageIndex); content.endText();
+                drawPrintableFooter(content, smallFont, margin, pageWidth, pageIndex);
                 content.close();
             }
         } finally {
             if (content != null) content.close();
         }
+    }
+
+    private void drawPrintablePageHeader(
+            PDDocument document,
+            PDPageContentStream content,
+            PDFont headerFont,
+            PDFont normalFont,
+            String facultyName,
+            String semester,
+            String academicYear,
+            float margin,
+            float pageWidth,
+            float pageHeight,
+            float tableWidth,
+            float[] columnWidths,
+            String[] headers
+    ) throws IOException {
+        content.setLineWidth(0.8f);
+        content.addRect(margin / 2f, margin / 2f, pageWidth - margin, pageHeight - margin);
+        content.stroke();
+
+        float top = pageHeight - margin;
+        try {
+            PDImageXObject logoImage = PDImageXObject.createFromFile(
+                    "src/main/resources/static/campus-logo.png", document
+            );
+            content.drawImage(logoImage, margin, top - 48f, 48f, 48f);
+        } catch (IOException ignored) {
+            // The schedule remains printable when the optional logo asset is missing.
+        }
+
+        drawText(content, headerFont, 15f, margin + 60f, top - 18f,
+                "POLYTECHNIC UNIVERSITY OF THE PHILIPPINES");
+        drawText(content, normalFont, 9.5f, margin + 60f, top - 34f, "Bataan Campus");
+        drawText(content, headerFont, 10f, margin, top - 64f,
+                "Faculty: " + Objects.toString(facultyName, "-"));
+        drawText(content, normalFont, 9.5f, margin + tableWidth - 180f, top - 64f,
+                Objects.toString(semester, "") + "  " + Objects.toString(academicYear, ""));
+
+        float headerTop = top - 82f;
+        float headerHeight = 24f;
+        content.setNonStrokingColor(240f / 255f, 240f / 255f, 240f / 255f);
+        content.addRect(margin, headerTop - headerHeight, tableWidth, headerHeight);
+        content.fill();
+        content.setNonStrokingColor(0f, 0f, 0f);
+        content.setLineWidth(0.5f);
+        float columnX = margin;
+        for (int i = 0; i < headers.length; i++) {
+            drawText(content, headerFont, 8.5f, columnX + 5f, headerTop - 15f, headers[i]);
+            columnX += columnWidths[i];
+            if (i < headers.length - 1) {
+                content.moveTo(columnX, headerTop - headerHeight);
+                content.lineTo(columnX, headerTop);
+                content.stroke();
+            }
+        }
+        content.addRect(margin, headerTop - headerHeight, tableWidth, headerHeight);
+        content.stroke();
+    }
+
+    private void drawPrintableFooter(
+            PDPageContentStream content,
+            PDFont font,
+            float margin,
+            float pageWidth,
+            int pageIndex
+    ) throws IOException {
+        drawText(content, font, 8f, margin, margin - 2f, "Generated by COSMOS");
+        drawText(content, font, 8f, pageWidth - margin - 40f, margin - 2f, "Page " + pageIndex);
+    }
+
+    private void drawText(PDPageContentStream content, PDFont font, float fontSize, float x, float y, String text)
+            throws IOException {
+        content.beginText();
+        content.setFont(font, fontSize);
+        content.newLineAtOffset(x, y);
+        content.showText(text);
+        content.endText();
+    }
+
+    private void drawWrappedText(
+            PDPageContentStream content,
+            PDFont font,
+            float fontSize,
+            List<String> lines,
+            float x,
+            float y,
+            float lineHeight
+    ) throws IOException {
+        for (String line : lines) {
+            drawText(content, font, fontSize, x, y, line);
+            y -= lineHeight;
+        }
+    }
+
+    private String roomCode(Long roomId) {
+        if (roomId == null) {
+            return "-";
+        }
+        return roomRepository.findById(roomId).map(room -> Objects.toString(room.getCode(), "-")).orElse("-");
     }
 
     private List<String> wrapText(PDFont font, float fontSize, String text, float maxWidth) throws IOException {

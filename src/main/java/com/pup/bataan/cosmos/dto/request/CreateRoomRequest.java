@@ -19,9 +19,6 @@ public class CreateRoomRequest {
     @NotBlank(message = "Room code is required")
     private String code;
 
-    @NotBlank(message = "Building is required")
-    private String building;
-
     @NotBlank(message = "Floor is required")
     private String floor;
 

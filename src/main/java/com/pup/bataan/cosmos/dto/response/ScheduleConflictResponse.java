@@ -3,6 +3,8 @@ package com.pup.bataan.cosmos.dto.response;
 import lombok.Builder;
 import lombok.Data;
 
+import java.util.List;
+
 @Data
 @Builder
 public class ScheduleConflictResponse {
@@ -13,4 +15,5 @@ public class ScheduleConflictResponse {
     private String day;
     private String startTime;
     private String endTime;
+    private List<String> conflictReasons;
 }

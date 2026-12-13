@@ -41,6 +41,7 @@ public class FacultyService {
                 );
 
         return facultyMembers.stream()
+                .filter(facultyMember -> !facultyMember.isArchived())
                 .map(this::toResponse)
                 .toList();
     }
@@ -55,6 +56,9 @@ public class FacultyService {
         String normalizedName = normalizeName(request.getName());
         String facultyType = normalizeFacultyType(request.getType());
         String email = normalizeOptional(request.getEmail());
+        if (facultyMemberRepository.findByNameIgnoreCase(normalizedName).isPresent()) {
+            throw new DataIntegrityViolationException("A faculty member with this full name already exists.");
+        }
         if (email != null && facultyMemberRepository.findByEmail(email).isPresent()) {
             throw new DataIntegrityViolationException("A faculty member with this email already exists.");
         }
@@ -63,6 +67,7 @@ public class FacultyService {
         if (programs.isEmpty()) {
             throw new IllegalArgumentException("At least one program is required.");
         }
+        validateFacultyPrograms(facultyType, programs);
 
         FacultyMember facultyMember = FacultyMember.builder()
                 .name(normalizedName)
@@ -82,7 +87,12 @@ public class FacultyService {
         FacultyMember facultyMember = findEntityById(id);
 
         if (request.getName() != null) {
-            facultyMember.setName(normalizeName(request.getName()));
+            String normalizedName = normalizeName(request.getName());
+            if (!normalizedName.equalsIgnoreCase(facultyMember.getName())
+                    && facultyMemberRepository.findByNameIgnoreCase(normalizedName).isPresent()) {
+                throw new DataIntegrityViolationException("A faculty member with this full name already exists.");
+            }
+            facultyMember.setName(normalizedName);
         }
 
         if (request.getType() != null && !request.getType().isBlank()) {
@@ -94,6 +104,7 @@ public class FacultyService {
             if (programs.isEmpty()) {
                 throw new IllegalArgumentException("At least one program is required.");
             }
+            validateFacultyPrograms(facultyMember.getType(), programs);
             facultyMember.getPrograms().clear();
             facultyMember.getPrograms().addAll(programs);
             facultyMember.setDepartment(String.join(", ", programs));
@@ -116,14 +127,9 @@ public class FacultyService {
         return toResponse(facultyMemberRepository.save(facultyMember));
     }
 
-    @Transactional
-    public void delete(Long id) {
-        FacultyMember facultyMember = findEntityById(id);
-        facultyMemberRepository.delete(facultyMember);
-    }
-
     private FacultyMember findEntityById(Long id) {
         return facultyMemberRepository.findById(id)
+                .filter(facultyMember -> !facultyMember.isArchived())
                 .orElseThrow(() -> new ResourceNotFoundException("Faculty member not found with id: " + id));
     }
 
@@ -185,6 +191,12 @@ public class FacultyService {
         }
 
         return normalized;
+    }
+
+    private void validateFacultyPrograms(String facultyType, List<String> programs) {
+        if ("Full Time Faculty Core".equals(facultyType) && programs.size() > 1) {
+            throw new IllegalArgumentException("Full-time Core faculty may be assigned to only one program.");
+        }
     }
 
     private String normalizeOptional(String value) {

@@ -51,6 +51,10 @@ public class FacultyMember {
     @Builder.Default
     private FacultyStatus status = FacultyStatus.ACTIVE;
 
+    @Column(nullable = false, columnDefinition = "BOOLEAN NOT NULL DEFAULT FALSE")
+    @Builder.Default
+    private boolean archived = false;
+
     @PrePersist
     @PreUpdate
     private void normalizeFields() {

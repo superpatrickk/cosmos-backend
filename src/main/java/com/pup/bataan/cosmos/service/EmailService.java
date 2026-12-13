@@ -3,10 +3,12 @@ package com.pup.bataan.cosmos.service;
 import com.pup.bataan.cosmos.entity.FacultyMember;
 import com.pup.bataan.cosmos.entity.ScheduleEntry;
 import com.pup.bataan.cosmos.repository.FacultyMemberRepository;
+import com.pup.bataan.cosmos.repository.RoomRepository;
 import com.pup.bataan.cosmos.repository.ScheduleRepository;
 import jakarta.activation.DataHandler;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
+import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.util.ByteArrayDataSource;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -44,6 +47,7 @@ public class EmailService {
     private final JavaMailSender mailSender;
     private final FacultyMemberRepository facultyMemberRepository;
     private final ScheduleRepository scheduleRepository;
+    private final RoomRepository roomRepository;
 
     @Value("${spring.mail.username:}")
     private String fromEmail;
@@ -64,6 +68,7 @@ public class EmailService {
     @Transactional(readOnly = true)
     public int sendScheduleToFaculty(Long facultyId) {
         FacultyMember faculty = facultyMemberRepository.findById(facultyId)
+                .filter(member -> !member.isArchived())
                 .orElseThrow(() -> new IllegalArgumentException("Faculty member not found."));
 
         List<ScheduleEntry> schedules = getFacultySchedules(faculty.getName());
@@ -88,7 +93,9 @@ public class EmailService {
 
     @Transactional(readOnly = true)
     public int sendScheduleToAllFaculty() {
-        List<FacultyMember> facultyMembers = facultyMemberRepository.findAllByOrderByNameAsc();
+        List<FacultyMember> facultyMembers = facultyMemberRepository.findAllByOrderByNameAsc().stream()
+                .filter(faculty -> !faculty.isArchived())
+                .toList();
         int sentCount = 0;
 
         for (FacultyMember faculty : facultyMembers) {
@@ -135,7 +142,7 @@ public class EmailService {
             MimeMessageHelper helper = new MimeMessageHelper(
                     message, true, StandardCharsets.UTF_8.name()
             );
-            helper.setFrom(fromEmail);
+            helper.setFrom(new InternetAddress(fromEmail, "COSMOS", StandardCharsets.UTF_8.name()));
             helper.setTo(toEmail);
             helper.setSubject("Reset your COSMOS password");
             helper.setText(
@@ -145,7 +152,7 @@ public class EmailService {
                     htmlBody
             );
             mailSender.send(message);
-        } catch (MailException | MessagingException exception) {
+        } catch (MailException | MessagingException | UnsupportedEncodingException exception) {
             log.error("Failed to send a password reset email.", exception);
             throw new IllegalStateException(
                     "Unable to send password reset instructions. Please try again later."
@@ -156,6 +163,7 @@ public class EmailService {
     private List<ScheduleEntry> getFacultySchedules(String facultyName) {
         return scheduleRepository.findByFacultyNameContainingIgnoreCase(facultyName)
                 .stream()
+                .filter(schedule -> !schedule.isArchived())
                 .sorted(Comparator
                         .comparingInt((ScheduleEntry schedule) -> DAY_ORDER.getOrDefault(schedule.getDay(), 99))
                         .thenComparing(ScheduleEntry::getStartTime)
@@ -176,18 +184,22 @@ public class EmailService {
                 .append("<p>Your assigned classes for the current semester are listed below.</p>")
                 .append("<table style=\"width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 18px; font-size: 13px;\">")
                 .append("<thead><tr style=\"background: #f7f7f7; text-align: left;\">")
-                .append("<th style=\"").append(headerCellStyle).append(" width: 11%;\">Day</th>")
-                .append("<th style=\"").append(headerCellStyle).append(" width: 13%;\">Subject Code</th>")
-                .append("<th style=\"").append(headerCellStyle).append(" width: 24%;\">Subject Description</th>")
-                .append("<th style=\"").append(headerCellStyle).append(" width: 17%;\">Time</th>")
-                .append("<th style=\"").append(headerCellStyle).append(" width: 17%;\">Room</th>")
-                .append("<th style=\"").append(headerCellStyle).append(" width: 18%;\">Program / Year / Section</th>")
+                .append("<th style=\"").append(headerCellStyle).append(" width: 5%;\">#</th>")
+                .append("<th style=\"").append(headerCellStyle).append(" width: 19%;\">Section</th>")
+                .append("<th style=\"").append(headerCellStyle).append(" width: 15%;\">Section Code</th>")
+                .append("<th style=\"").append(headerCellStyle).append(" width: 30%;\">Subject Description</th>")
+                .append("<th style=\"").append(headerCellStyle).append(" width: 18%;\">Schedule</th>")
+                .append("<th style=\"").append(headerCellStyle).append(" width: 13%;\">Room</th>")
                 .append("</tr></thead><tbody>");
 
-        for (ScheduleEntry schedule : schedules) {
+        for (int index = 0; index < schedules.size(); index++) {
+            ScheduleEntry schedule = schedules.get(index);
             html.append("<tr>")
+                    .append("<td style=\"").append(cellStyle).append("\"><strong>")
+                    .append(index + 1)
+                    .append("</strong></td>")
                     .append("<td style=\"").append(cellStyle).append("\">")
-                    .append(escapeHtml(Objects.toString(schedule.getDay(), "-")))
+                    .append(escapeHtml(ScheduleTableFormatter.formatProgramYearSection(schedule)))
                     .append("</td>")
                     .append("<td style=\"").append(cellStyle).append("\"><strong>")
                     .append(escapeHtml(Objects.toString(schedule.getSubjectCode(), "-")))
@@ -196,15 +208,10 @@ public class EmailService {
                     .append(escapeHtml(Objects.toString(schedule.getSubjectName(), "-")))
                     .append("</td>")
                     .append("<td style=\"").append(cellStyle).append("\">")
-                    .append(escapeHtml(Objects.toString(schedule.getStartTime(), "-")))
-                    .append(" - ")
-                    .append(escapeHtml(Objects.toString(schedule.getEndTime(), "-")))
+                    .append(escapeHtml(ScheduleTableFormatter.formatSchedule(schedule)))
                     .append("</td>")
                     .append("<td style=\"").append(cellStyle).append("\">")
-                    .append(escapeHtml(Objects.toString(schedule.getRoomName(), "-")))
-                    .append("</td>")
-                    .append("<td style=\"").append(cellStyle).append("\">")
-                    .append(escapeHtml(formatProgramYearSection(schedule)))
+                    .append(escapeHtml(roomCode(schedule.getRoomId())))
                     .append("</td>")
                     .append("</tr>");
         }
@@ -228,7 +235,7 @@ public class EmailService {
             byte[] pdfBytes = buildSchedulePdfBytes(faculty, schedules);
 
             MimeMessage mimeMessage = mailSender.createMimeMessage();
-            mimeMessage.setFrom(fromEmail);
+            mimeMessage.setFrom(new InternetAddress(fromEmail, "COSMOS", StandardCharsets.UTF_8.name()));
             mimeMessage.setRecipients(MimeMessage.RecipientType.TO, toEmail);
             mimeMessage.setSubject(subject, StandardCharsets.UTF_8.name());
 
@@ -267,7 +274,7 @@ public class EmailService {
         try (PDDocument document = new PDDocument(); ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
             PDRectangle pageSize = new PDRectangle(PDRectangle.LETTER.getHeight(), PDRectangle.LETTER.getWidth());
             float margin = 36f;
-            float[] columnWidths = {58f, 80f, 176f, 98f, 135f, 173f};
+            float[] columnWidths = {28f, 118f, 85f, 220f, 145f, 124f};
             float tableWidth = pageSize.getWidth() - margin * 2;
             float lineHeight = 11.5f;
             float pageBottomLimit = margin + 30f;
@@ -282,15 +289,15 @@ public class EmailService {
                         document, page, content, faculty, schedules, margin, tableWidth, columnWidths,
                         regularFont, boldFont
                 );
-                for (ScheduleEntry schedule : schedules) {
+                for (int index = 0; index < schedules.size(); index++) {
+                    ScheduleEntry schedule = schedules.get(index);
                     List<String> cellValues = List.of(
-                            Objects.toString(schedule.getDay(), "-"),
+                            Integer.toString(index + 1),
+                            ScheduleTableFormatter.formatProgramYearSection(schedule),
                             Objects.toString(schedule.getSubjectCode(), "-"),
                             Objects.toString(schedule.getSubjectName(), "-"),
-                            Objects.toString(schedule.getStartTime(), "-") + " - "
-                                    + Objects.toString(schedule.getEndTime(), "-"),
-                            Objects.toString(schedule.getRoomName(), "-"),
-                            formatProgramYearSection(schedule)
+                            ScheduleTableFormatter.formatSchedule(schedule),
+                            roomCode(schedule.getRoomId())
                     );
                     List<List<String>> wrappedCells = new ArrayList<>();
                     int maxLines = 1;
@@ -401,7 +408,7 @@ public class EmailService {
         content.fill();
         content.setNonStrokingColor(0f, 0f, 0f);
 
-        String[] headers = {"DAY", "SUBJECT CODE", "SUBJECT DESCRIPTION", "TIME", "ROOM", "PROGRAM / YEAR / SECTION"};
+        String[] headers = {"#", "SECTION", "SECTION CODE", "SUBJECT DESCRIPTION", "SCHEDULE", "ROOM"};
         float columnX = margin;
         for (int i = 0; i < headers.length; i++) {
             drawPdfText(content, boldFont, 8.5f, columnX + 5f, headerTop - 16f, headers[i]);
@@ -441,39 +448,13 @@ public class EmailService {
         return values.size() == 1 ? values.get(0) : "Multiple";
     }
 
-    private String formatProgramYearSection(ScheduleEntry schedule) {
-        String program = Objects.toString(schedule.getCourseCode(), "").trim();
-        String year = Objects.toString(schedule.getYearLevel(), "").trim();
-        String section = Objects.toString(schedule.getSection(), "").trim();
-        String yearNumber = firstNumber(year);
-        String sectionNumber = firstNumber(section);
-
-        if (yearNumber != null) {
-            year = yearNumber;
-        } else {
-            year = year.replaceFirst("(?i)\\s*year$", "").trim();
+    private String roomCode(Long roomId) {
+        if (roomId == null) {
+            return "-";
         }
-        if (sectionNumber != null) {
-            section = sectionNumber;
-        } else {
-            section = section.replaceFirst("(?i)^section\\s*", "").trim();
-        }
-
-        String levelAndSection;
-        if (!year.isEmpty() && !section.isEmpty()) {
-            levelAndSection = year + "-" + section;
-        } else {
-            levelAndSection = year.isEmpty() ? section : year;
-        }
-        if (program.isEmpty()) {
-            return levelAndSection.isEmpty() ? "-" : levelAndSection;
-        }
-        return levelAndSection.isEmpty() ? program : program + " " + levelAndSection;
-    }
-
-    private String firstNumber(String value) {
-        String digits = value.replaceAll("\\D", "");
-        return digits.isEmpty() ? null : digits;
+        return roomRepository.findById(roomId)
+                .map(room -> Objects.toString(room.getCode(), "-"))
+                .orElse("-");
     }
 
     private List<String> wrapPdfText(PDFont font, float fontSize, String text, float maxWidth) throws IOException {

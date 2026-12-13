@@ -39,9 +39,4 @@ public class SubjectController {
         return ResponseEntity.ok(subjectService.update(id, request));
     }
 
-    @DeleteMapping("/{id}")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
-        subjectService.delete(id);
-        return ResponseEntity.noContent().build();
-    }
 }

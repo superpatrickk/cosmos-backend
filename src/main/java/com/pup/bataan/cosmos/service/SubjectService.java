@@ -30,7 +30,10 @@ public class SubjectService {
                     q, q, q, q, q
                 );
         }
-        return subjects.stream().map(this::toResponse).toList();
+        return subjects.stream()
+                .filter(subject -> !subject.isArchived())
+                .map(this::toResponse)
+                .toList();
     }
 
     public SubjectResponse getById(Long id) {
@@ -128,14 +131,9 @@ public class SubjectService {
         return toResponse(subjectRepository.save(subject));
     }
 
-    @Transactional
-    public void delete(Long id) {
-        Subject subject = findEntityById(id);
-        subjectRepository.delete(subject);
-    }
-
     private Subject findEntityById(Long id) {
         return subjectRepository.findById(id)
+                .filter(subject -> !subject.isArchived())
                 .orElseThrow(() -> new ResourceNotFoundException("Subject not found with id: " + id));
     }
 

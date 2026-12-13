@@ -41,9 +41,4 @@ public class FacultyController {
         return ResponseEntity.ok(facultyService.update(id, request));
     }
 
-    @DeleteMapping("/{id}")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
-        facultyService.delete(id);
-        return ResponseEntity.noContent().build();
-    }
 }
