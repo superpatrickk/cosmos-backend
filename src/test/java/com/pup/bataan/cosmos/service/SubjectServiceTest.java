@@ -57,4 +57,29 @@ class SubjectServiceTest {
         assertEquals(2, response.getLec());
         assertEquals(1, response.getLab());
     }
+
+    @Test
+    void createAllowsSubjectCodeAlreadyUsedByAnotherCourse() {
+        when(subjectRepository.existsByCourseAndCode("BSIT", "TEST1")).thenReturn(false);
+        when(subjectRepository.save(any(Subject.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        CreateSubjectRequest request = CreateSubjectRequest.builder()
+                .code("TEST1")
+                .name("Minor Subject")
+                .type("Lecture")
+                .prerequisite("None")
+                .course("BSIT")
+                .yearLevel("1st Year")
+                .academicYear("2025-2026")
+                .semester("1st Semester")
+                .description("Minor Subject")
+                .build();
+
+        SubjectResponse response = subjectService.create(request);
+
+        assertEquals("TEST1", response.getCode());
+        assertEquals("BSIT", response.getCourse());
+        verify(subjectRepository).existsByCourseAndCode("BSIT", "TEST1");
+    }
 }
